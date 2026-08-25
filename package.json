@@ -1,16 +1,25 @@
 {
-  "name": "lib",
+  "name": "tiny-varint",
   "version": "0.0.0",
-  "description": "A starter for creating a TypeScript package.",
-  "homepage": "https://github.com/author/library#readme",
+  "description": "Unsigned LEB128 varints over Uint8Array with number and bigint support.",
+  "keywords": [
+    "bigint",
+    "leb128",
+    "protobuf",
+    "uint64",
+    "uint8array",
+    "varint",
+    "zigzag"
+  ],
+  "homepage": "https://github.com/outslept/tiny-varint#readme",
   "bugs": {
-    "url": "https://github.com/author/library/issues"
+    "url": "https://github.com/outslept/tiny-varint/issues"
   },
   "license": "MIT",
-  "author": "Author Name <author.name@mail.com>",
+  "author": "outslept",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/author/library.git"
+    "url": "git+https://github.com/outslept/tiny-varint.git"
   },
   "files": [
     "dist"
