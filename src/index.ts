@@ -8,6 +8,14 @@ const MAX_U64 = 0xffffffffffffffffn;
 const MAX_BYTES_SAFE = 8;
 const MAX_BYTES_U64 = 10;
 
+const N1 = 0x80; // 2^7
+const N2 = 0x4000; // 2^14
+const N3 = 0x200000; // 2^21
+const N4 = 0x10000000; // 2^28
+const N5 = 0x800000000; // 2^35
+const N6 = 0x40000000000; // 2^42
+const N7 = 0x2000000000000; // 2^49
+
 const assertOffset = (offset: number): void => {
   if (!Number.isInteger(offset) || offset < 0) {
     throw new Error("varint: offset must be a non-negative integer");
@@ -34,13 +42,14 @@ const assertU64 = (value: bigint): void => {
 
 export function encodingLength(value: number): number {
   assertSafe(value);
-  let n = 1;
-  let v = value;
-  while (v >= 0x80) {
-    v = Math.floor(v / 128);
-    n++;
-  }
-  return n;
+  if (value < N1) return 1;
+  if (value < N2) return 2;
+  if (value < N3) return 3;
+  if (value < N4) return 4;
+  if (value < N5) return 5;
+  if (value < N6) return 6;
+  if (value < N7) return 7;
+  return 8;
 }
 
 export function encodingLengthBig(value: bigint): number {
@@ -56,13 +65,13 @@ export function encodingLengthBig(value: bigint): number {
 
 export function encode(value: number): Uint8Array {
   const out = new Uint8Array(encodingLength(value));
-  write(value, out, 0);
+  writeUnchecked(value, out, 0);
   return out;
 }
 
 export function encodeBig(value: bigint): Uint8Array {
   const out = new Uint8Array(encodingLengthBig(value));
-  writeBig(value, out, 0);
+  writeBigUnchecked(value, out, 0);
   return out;
 }
 
@@ -72,15 +81,7 @@ export function write(value: number, target: Uint8Array, offset = 0): number {
   if (offset + len > target.length) {
     throw new Error("varint: target overflow");
   }
-  let i = offset;
-  let v = value;
-  while (v >= 0x80) {
-    target[i] = (v % 128) + 0x80;
-    v = Math.floor(v / 128);
-    i++;
-  }
-  target[i] = v;
-  return i + 1;
+  return writeUnchecked(value, target, offset);
 }
 
 export function writeBig(value: bigint, target: Uint8Array, offset = 0): number {
@@ -89,12 +90,30 @@ export function writeBig(value: bigint, target: Uint8Array, offset = 0): number 
   if (offset + len > target.length) {
     throw new Error("varint: target overflow");
   }
+  return writeBigUnchecked(value, target, offset);
+}
+
+function writeUnchecked(value: number, target: Uint8Array, offset: number): number {
+  let i = offset;
+  let v = value;
+  while (v > 0x7fffffff) {
+    target[i++] = (v & 0x7f) | 0x80;
+    v = Math.floor(v / 128);
+  }
+  while (v >= 0x80) {
+    target[i++] = (v & 0x7f) | 0x80;
+    v >>>= 7;
+  }
+  target[i] = v;
+  return i + 1;
+}
+
+function writeBigUnchecked(value: bigint, target: Uint8Array, offset: number): number {
   let i = offset;
   let v = value;
   while (v >= 0x80n) {
-    target[i] = Number(v & 0x7fn) + 0x80;
+    target[i++] = Number(v & 0x7fn) | 0x80;
     v >>= 7n;
-    i++;
   }
   target[i] = Number(v);
   return i + 1;
@@ -102,16 +121,26 @@ export function writeBig(value: bigint, target: Uint8Array, offset = 0): number 
 
 export function decode(bytes: Uint8Array, offset = 0): DecodeResult<number> {
   assertOffset(offset);
-  let value = 0;
-  let scale = 1;
-  let i = offset;
+  const len = bytes.length;
+  if (offset >= len) {
+    throw new Error("varint: truncated input");
+  }
+
+  let b = bytes[offset]!;
+  if (b < 0x80) {
+    return { value: b, offset: offset + 1 };
+  }
+
+  let value = b & 0x7f;
+  let i = offset + 1;
+  let scale = 128;
+
   for (;;) {
-    if (i >= bytes.length) {
+    if (i >= len) {
       throw new Error("varint: truncated input");
     }
-    const b = bytes[i];
+    b = bytes[i++]!;
     value += (b & 0x7f) * scale;
-    i++;
     if (b < 0x80) {
       if (value > MAX_SAFE) {
         throw new Error("varint: value exceeds safe integer range");
@@ -127,16 +156,26 @@ export function decode(bytes: Uint8Array, offset = 0): DecodeResult<number> {
 
 export function decodeBig(bytes: Uint8Array, offset = 0): DecodeResult<bigint> {
   assertOffset(offset);
-  let value = 0n;
-  let shift = 0n;
-  let i = offset;
+  const len = bytes.length;
+  if (offset >= len) {
+    throw new Error("varint: truncated input");
+  }
+
+  let b = bytes[offset]!;
+  if (b < 0x80) {
+    return { value: BigInt(b), offset: offset + 1 };
+  }
+
+  let value = BigInt(b & 0x7f);
+  let shift = 7n;
+  let i = offset + 1;
+
   for (;;) {
-    if (i >= bytes.length) {
+    if (i >= len) {
       throw new Error("varint: truncated input");
     }
-    const b = bytes[i];
+    b = bytes[i++]!;
     value |= BigInt(b & 0x7f) << shift;
-    i++;
     if (b < 0x80) {
       if (value > MAX_U64) {
         throw new Error("varint: value exceeds 64-bit range");
